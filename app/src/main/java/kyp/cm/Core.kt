@@ -25,22 +25,59 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Prefs.applyTheme(this)
+        L.refresh(this)
         DownloadRepo.load(this)
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CH_PROGRESS, "Progres unduhan", NotificationManager.IMPORTANCE_LOW))
-        nm.createNotificationChannel(NotificationChannel(CH_DONE, "Unduhan selesai", NotificationManager.IMPORTANCE_DEFAULT))
-        nm.createNotificationChannel(NotificationChannel(CH_BUBBLE, "Bubble melayang", NotificationManager.IMPORTANCE_MIN))
+        HistoryRepo.load(this)
+        createChannels(this)
     }
 
     companion object {
         const val CH_PROGRESS = "progress"
-        const val CH_DONE = "done"
         const val CH_BUBBLE = "bubble"
+
+        fun createChannels(c: Context) {
+            val nm = c.getSystemService(NotificationManager::class.java)
+            try { nm.deleteNotificationChannel("done") } catch (_: Exception) { }
+            nm.createNotificationChannel(NotificationChannel(CH_PROGRESS, tr("Progres unduhan", "Download progress"), NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(CH_BUBBLE, tr("Bubble melayang", "Floating bubble"), NotificationManager.IMPORTANCE_MIN))
+            // Sound and vibration are played by the app itself so they stay customizable.
+            for ((id, imp, name) in listOf(
+                Triple(Notifier.CH_HI, NotificationManager.IMPORTANCE_HIGH, tr("Unduhan selesai/gagal (pop-up)", "Download done/failed (pop-up)")),
+                Triple(Notifier.CH_LO, NotificationManager.IMPORTANCE_DEFAULT, tr("Unduhan selesai/gagal", "Download done/failed"))
+            )) {
+                val ch = NotificationChannel(id, name, imp)
+                ch.setSound(null, null)
+                ch.enableVibration(false)
+                nm.createNotificationChannel(ch)
+            }
+        }
     }
 }
 
 object Prefs {
     private fun sp(c: Context) = c.getSharedPreferences("kypcm", Context.MODE_PRIVATE)
+
+    fun bool(c: Context, k: String, def: Boolean) = sp(c).getBoolean(k, def)
+    fun setBool(c: Context, k: String, v: Boolean) = sp(c).edit().putBoolean(k, v).apply()
+    fun str(c: Context, k: String, def: String) = sp(c).getString(k, def) ?: def
+    fun setStr(c: Context, k: String, v: String) = sp(c).edit().putString(k, v).apply()
+    fun long(c: Context, k: String, def: Long) = sp(c).getLong(k, def)
+    fun setLong(c: Context, k: String, v: Long) = sp(c).edit().putLong(k, v).apply()
+
+    fun lang(c: Context) = sp(c).getInt("lang", 0)
+    fun setLang(c: Context, v: Int) {
+        sp(c).edit().putInt("lang", v).apply()
+        L.refresh(c)
+    }
+
+    fun incognito(c: Context) = bool(c, "incognito", false)
+    fun adBlock(c: Context) = bool(c, "adblock", true)
+    fun popupBlock(c: Context) = bool(c, "popblock", true)
+    fun trackerBlock(c: Context) = bool(c, "trackblock", true)
+    fun redirectBlock(c: Context) = bool(c, "redirblock", false)
+
+    /** Average download speed in bytes/second measured by the download service. */
+    fun avgSpeed(c: Context) = long(c, "avgSpeed", 0L)
 
     fun threads(c: Context) = sp(c).getInt("threads", 4)
     fun setThreads(c: Context, v: Int) = sp(c).edit().putInt("threads", v).apply()
@@ -74,13 +111,15 @@ object Prefs {
     }
 }
 
-enum class MediaKind(val label: String, val folder: String) {
-    VIDEO("Video", "Video"),
-    HLS("Video HLS", "Video"),
-    DASH("Video DASH", "Video"),
-    AUDIO("Audio", "Audio"),
-    IMAGE("Gambar", "Gambar"),
-    FILE("File", "File")
+enum class MediaKind(private val id: String, private val en: String, val folder: String) {
+    VIDEO("Video", "Video", "Video"),
+    HLS("Video HLS", "HLS video", "Video"),
+    DASH("Video DASH", "DASH video", "Video"),
+    AUDIO("Audio", "Audio", "Audio"),
+    IMAGE("Gambar", "Image", "Gambar"),
+    FILE("File", "File", "File");
+
+    val label: String get() = tr(id, en)
 }
 
 data class HlsVariant(val url: String, val bandwidth: Long, val resolution: String) {
@@ -93,6 +132,7 @@ class MediaItem(val url: String, var kind: MediaKind, val referer: String, val p
     @Volatile var height = 0
     @Volatile var size = -1L
     @Volatile var info = ""
+    @Volatile var duration = 0.0
     @Volatile var checked = false
     @Volatile var variants: List<HlsVariant> = emptyList()
     @Volatile var chosen: HlsVariant? = null
@@ -260,6 +300,18 @@ object Util {
         val s = secs.toLong()
         return if (s >= 3600) String.format(Locale.US, "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
         else String.format(Locale.US, "%d:%02d", s / 60, s % 60)
+    }
+
+    /** Rough download time for [bytes] at the measured average speed. */
+    fun eta(c: Context, bytes: Long): String {
+        if (bytes <= 0) return ""
+        val speed = Prefs.avgSpeed(c).takeIf { it > 0 } ?: 1_500_000L
+        val s = (bytes / speed).coerceAtLeast(1)
+        return "~" + when {
+            s < 60 -> tr("$s dtk", "$s s")
+            s < 3600 -> tr("${s / 60} mnt", "${s / 60} min")
+            else -> tr("${s / 3600} jam", "${s / 3600} h")
+        }
     }
 
     fun sanitize(s: String): String =

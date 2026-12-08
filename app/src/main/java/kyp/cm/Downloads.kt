@@ -193,10 +193,13 @@ class DownloadService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val nm by lazy { getSystemService(NotificationManager::class.java) }
     private var ticks = 0
+    private var lastBytes = -1L
+    private var speed = 0.0
 
     private val tick = object : Runnable {
         override fun run() {
             ticks++
+            measureSpeed()
             updateNotification()
             DownloadRepo.changed(ticks % 5 == 0)
             handler.postDelayed(this, 1000)
@@ -224,6 +227,17 @@ class DownloadService : Service() {
         super.onDestroy()
     }
 
+    private fun measureSpeed() {
+        val act = DownloadRepo.all().filter { it.state == DState.RUNNING && !it.segMode }
+        val bytes = act.sumOf { it.done }
+        if (act.isNotEmpty() && lastBytes >= 0 && bytes >= lastBytes) {
+            val now = (bytes - lastBytes).toDouble()
+            speed = if (speed <= 0) now else speed * 0.8 + now * 0.2
+            if (ticks % 5 == 0 && speed > 10_000) Prefs.setLong(this, "avgSpeed", speed.toLong())
+        }
+        lastBytes = if (act.isEmpty()) -1L else bytes
+    }
+
     private fun goForeground() {
         startForeground(1, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
     }
@@ -238,8 +252,8 @@ class DownloadService : Service() {
         )
         val b = NotificationCompat.Builder(this, App.CH_PROGRESS)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle(if (act.isEmpty()) "Kyp CM" else "Mengunduh ${act.size} file")
-            .setContentText(act.firstOrNull()?.name ?: "Menyiapkan…")
+            .setContentTitle(if (act.isEmpty()) "Kyp CM" else tr("Mengunduh ${act.size} file", "Downloading ${act.size} file(s)"))
+            .setContentText(act.firstOrNull()?.name ?: tr("Menyiapkan…", "Preparing…"))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(pi)
@@ -273,7 +287,7 @@ class DownloadService : Service() {
         try {
             val file = when (r.kind) {
                 MediaKind.HLS -> hlsTask(r)
-                MediaKind.DASH -> throw IOException("Format DASH belum didukung di versi ini")
+                MediaKind.DASH -> throw IOException(tr("Format DASH belum didukung di versi ini", "DASH format is not supported yet"))
                 else -> fileTask(r)
             }
             checkStop(r.id)
@@ -291,6 +305,7 @@ class DownloadService : Service() {
             } else {
                 r.state = DState.FAILED
                 r.error = t.message ?: t.javaClass.simpleName
+                notifyFailed(r)
             }
         } finally {
             flags.remove(r.id)
@@ -314,7 +329,7 @@ class DownloadService : Service() {
                 Thread.sleep(1000L * (n + 1))
             }
         }
-        throw last ?: IOException("Gagal")
+        throw last ?: IOException(tr("Gagal", "Failed"))
     }
 
     private fun copy(inp: InputStream, o: OutputStream, r: DRecord, stop: () -> Unit) {
@@ -333,7 +348,7 @@ class DownloadService : Service() {
     private fun fileTask(r: DRecord): File {
         val dir = tmpDir(this, r.id).apply { mkdirs() }
         val p = retry { Net.probe(r.url, r.referer) }
-        if (p.type?.startsWith("text/html") == true) throw IOException("Link ini halaman web, bukan file media")
+        if (p.type?.startsWith("text/html") == true) throw IOException(tr("Link ini halaman web, bukan file media", "This link is a web page, not a media file"))
         r.segMode = false
         r.total = p.total
         val meta = File(dir, "meta")
@@ -357,7 +372,7 @@ class DownloadService : Service() {
                     c.disconnect()
                 }
             }
-            if (r.total > 0 && out.length() < r.total) throw IOException("Unduhan terputus, coba lanjutkan")
+            if (r.total > 0 && out.length() < r.total) throw IOException(tr("Unduhan terputus, coba lanjutkan", "Download interrupted, try resuming"))
             r.total = out.length()
             return out
         }
@@ -409,7 +424,7 @@ class DownloadService : Service() {
         val c = Net.open(r.url, r.referer, "bytes=${s + have}-$e")
         try {
             val code = c.responseCode
-            if (code != 206) throw IOException("Server tidak mendukung multi-part (HTTP $code)")
+            if (code != 206) throw IOException(tr("Server tidak mendukung multi-part (HTTP $code)", "Server does not support multi-part (HTTP $code)"))
             c.inputStream.use { inp -> FileOutputStream(pf, true).use { o -> copy(inp, o, r, stop) } }
         } finally {
             c.disconnect()
@@ -423,14 +438,14 @@ class DownloadService : Service() {
         var text = retry { Net.readText(url, r.referer) }
         if (Hls.isMaster(text)) {
             val v = Hls.variants(url, text)
-            if (v.isEmpty()) throw IOException("Playlist kosong")
+            if (v.isEmpty()) throw IOException(tr("Playlist kosong", "Empty playlist"))
             url = v.first().url
             text = retry { Net.readText(url, r.referer) }
         }
         val pl = Hls.media(url, text)
         pl.unsupported?.let { throw IOException(it) }
-        if (pl.segments.isEmpty()) throw IOException("Tidak ada segmen video")
-        if (!text.contains("#EXT-X-ENDLIST")) throw IOException("Ini siaran langsung (live), belum didukung")
+        if (pl.segments.isEmpty()) throw IOException(tr("Tidak ada segmen video", "No video segments"))
+        if (!text.contains("#EXT-X-ENDLIST")) throw IOException(tr("Ini siaran langsung (live), belum didukung", "Live streams are not supported yet"))
 
         val dir = tmpDir(this, r.id)
         val segDir = File(dir, "seg").apply { mkdirs() }
@@ -506,9 +521,9 @@ class DownloadService : Service() {
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
         val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            ?: throw IOException("Gagal membuat file di folder Download")
+            ?: throw IOException(tr("Gagal membuat file di folder Download", "Could not create the file in Download"))
         try {
-            val os = contentResolver.openOutputStream(uri) ?: throw IOException("Gagal menulis file")
+            val os = contentResolver.openOutputStream(uri) ?: throw IOException(tr("Gagal menulis file", "Could not write the file"))
             os.use { o -> FileInputStream(file).use { it.copyTo(o, 256 * 1024) } }
             values.clear()
             values.put(MediaStore.Downloads.IS_PENDING, 0)
@@ -522,20 +537,21 @@ class DownloadService : Service() {
     }
 
     private fun notifyDone(r: DRecord) {
-        if (r.kind == MediaKind.IMAGE) return
+        if (r.kind == MediaKind.IMAGE && !Prefs.bool(this, "nImages", false)) return
         val view = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(r.outUri), Util.mime(r.name))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         val pi = PendingIntent.getActivity(
             this, (r.id % 100000).toInt(), view,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val n = NotificationCompat.Builder(this, App.CH_DONE)
-            .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("Unduhan selesai")
-            .setContentText(r.name)
-            .setContentIntent(pi)
-            .setAutoCancel(true)
-            .build()
-        try { nm.notify(10 + (r.id % 100000).toInt(), n) } catch (_: Exception) { }
+        Notifier.event(this, true, 10 + (r.id % 100000).toInt(), tr("Unduhan selesai", "Download complete"), r.name, pi)
+    }
+
+    private fun notifyFailed(r: DRecord) {
+        val pi = PendingIntent.getActivity(
+            this, 3, Intent(this, DownloadsActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        Notifier.event(this, false, 10 + (r.id % 100000).toInt(), tr("Unduhan gagal", "Download failed"), "${r.name} • ${r.error}", pi)
     }
 }

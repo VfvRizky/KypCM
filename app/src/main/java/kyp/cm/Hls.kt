@@ -55,7 +55,7 @@ object Hls {
                             keyUrl = attr(l, "URI")?.let { resolve(base, it) }
                             iv = attr(l, "IV")?.let { hex(it) }
                         }
-                        else -> unsupported = "Video dilindungi DRM ($method), tidak bisa diunduh"
+                        else -> unsupported = tr("Video dilindungi DRM ($method), tidak bisa diunduh", "DRM-protected video ($method), cannot be downloaded")
                     }
                 }
                 l.startsWith("#EXT-X-MAP") -> init = attr(l, "URI")?.let { resolve(base, it) }

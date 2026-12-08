@@ -1,4 +1,4 @@
-# Kyp CM (Collect Media) v0.1.0
+# Kyp CM (Collect Media) v0.2.0
 
 APK penangkap media ala IDM. Package `kyp.cm`, minimal Android 10, © 2026 Kunang22.
 

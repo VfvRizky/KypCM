@@ -20,7 +20,7 @@ fun Context.toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).s
 
 fun Context.copyText(text: String) {
     getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Kyp CM", text))
-    toast("Link disalin")
+    toast(tr("Link disalin", "Link copied"))
 }
 
 fun Context.rounded(color: Int, radiusDp: Int): GradientDrawable = GradientDrawable().apply {

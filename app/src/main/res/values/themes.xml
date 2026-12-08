@@ -1,10 +1,18 @@
 <resources>
     <style name="Theme.KypCM" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/brand</item>
-        <item name="colorOnPrimary">#FFFFFF</item>
-        <item name="colorPrimaryContainer">#E9DDFF</item>
-        <item name="colorOnPrimaryContainer">#22005D</item>
-        <item name="colorSecondary">@color/brand</item>
+        <item name="colorPrimary">#FFB300</item>
+        <item name="colorOnPrimary">#212121</item>
+        <item name="colorPrimaryContainer">#FFE7A3</item>
+        <item name="colorOnPrimaryContainer">#2A1E00</item>
+        <item name="colorSecondary">#FFB300</item>
+        <item name="colorOnSecondary">#212121</item>
+        <item name="colorSecondaryContainer">#FFE7A3</item>
+        <item name="colorOnSecondaryContainer">#2A1E00</item>
+        <item name="colorTertiary">#7A5900</item>
+        <item name="android:colorBackground">#FFFDF6</item>
+        <item name="colorSurface">#FFFDF6</item>
+        <item name="colorSurfaceVariant">#F6EBCF</item>
+        <item name="android:windowBackground">@color/splash_light</item>
         <item name="android:statusBarColor">?attr/colorSurface</item>
         <item name="android:navigationBarColor">?attr/colorSurface</item>
         <item name="android:windowLightStatusBar">true</item>

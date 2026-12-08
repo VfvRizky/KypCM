@@ -1,5 +1,7 @@
 <resources>
-    <color name="brand">#7C4DFF</color>
-    <color name="brand_dark">#5E35B1</color>
-    <color name="icon_bg">#6C3FF0</color>
+    <color name="brand">#FFB300</color>
+    <color name="brand_dark">#FFC107</color>
+    <color name="ink">#212121</color>
+    <color name="splash_light">#FFF8E1</color>
+    <color name="splash_dark">#1A1608</color>
 </resources>

@@ -104,8 +104,8 @@ class FloatingService : Service() {
         )
         val n = NotificationCompat.Builder(this, App.CH_BUBBLE)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("Bubble Kyp CM aktif")
-            .setContentText("Salin link video lalu ketuk bubble. Tahan bubble untuk menutup.")
+            .setContentTitle(tr("Bubble Kyp CM aktif", "Kyp CM bubble is on"))
+            .setContentText(tr("Salin link video lalu ketuk bubble. Tahan bubble untuk menutup.", "Copy a video link, then tap the bubble. Hold it to close."))
             .setOngoing(true)
             .setContentIntent(pi)
             .build()
@@ -122,10 +122,10 @@ class FloatingService : Service() {
             gravity = Gravity.CENTER
             textSize = 13f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(0xFFFFFFFF.toInt())
+            setTextColor(0xFF212121.toInt())
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0xE67C4DFF.toInt())
+                setColor(0xF0FFB300.toInt())
                 setStroke(dp(2), 0xFFFFFFFF.toInt())
             }
             elevation = dp(6).toFloat()
@@ -150,7 +150,7 @@ class FloatingService : Service() {
         var longFired = false
         val longPress = Runnable {
             longFired = true
-            toast("Bubble ditutup")
+            toast(tr("Bubble ditutup", "Bubble closed"))
             Prefs.setBubble(this, false)
             stopSelf()
         }
@@ -200,8 +200,17 @@ class FloatingService : Service() {
         startActivity(Intent(this, ClipActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    private var lastCount = 0
+
     private fun refresh() {
         val tv = bubble ?: return
+        val count = CaptureStore.size()
+        if (count > lastCount && Prefs.bool(this, "animCapture", true)) {
+            tv.animate().scaleX(1.3f).scaleY(1.3f).setDuration(120).withEndAction {
+                tv.animate().scaleX(1f).scaleY(1f).setInterpolator(android.view.animation.OvershootInterpolator(3f)).setDuration(280).start()
+            }.start()
+        }
+        lastCount = count
         val act = DownloadRepo.all().filter { it.state == DState.RUNNING }
         val pcts = act.map { it.percent() }.filter { it >= 0 }
         val n = CaptureStore.size()
